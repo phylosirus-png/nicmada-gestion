@@ -236,12 +236,14 @@ const CAPTCHA_KEY = "0x4AAAAAAGYeiGM5v4uePoAx";
 let capId = null;
 window.nicCap = () => {
   const el = document.getElementById("cf-cap"); if (!el || capId !== null || !window.turnstile) return;
-  capId = turnstile.render(el, { sitekey: CAPTCHA_KEY, language: (typeof LANG !== "undefined" && LANG === "en") ? "en" : "fr", theme: "light", size: "flexible", "refresh-expired": "auto" });
+  capId = turnstile.render(el, { sitekey: CAPTCHA_KEY, language: (typeof LANG !== "undefined" && LANG === "en") ? "en" : "fr", theme: "light", size: "flexible", appearance: "interaction-only", "refresh-expired": "auto" });
 };
 if (window.turnstile) window.nicCap();
-async function capToken(){
+async function capToken(attente){
   if (!window.turnstile || capId === null) return undefined;          // script bloqué : Supabase décidera
-  for (let i = 0; i < 12; i++) { const tk = turnstile.getResponse(capId); if (tk) return tk; await new Promise(r => setTimeout(r, 250)); }
+  let tk = turnstile.getResponse(capId); if (tk) return tk;
+  if (attente) attente();                                              // « vérification en cours… »
+  for (let i = 0; i < 100; i++) { await new Promise(r => setTimeout(r, 250)); tk = turnstile.getResponse(capId); if (tk) return tk; }
   return undefined;
 }
 function capReset(){ try { if (window.turnstile && capId !== null) turnstile.reset(capId); } catch (e) {} }
@@ -270,7 +272,7 @@ async function onSession(session){
 $("f-login").onsubmit = async e => {
   e.preventDefault(); if (recovering) return;
   const b = $("b-login"); b.disabled = true; msg("m-login", "Connexion…", "info");
-  const captchaToken = await capToken();
+  const captchaToken = await capToken(() => msg("m-login", "Vérification anti-robot en cours, un instant…", "info"));
   const { error } = await sb.auth.signInWithPassword({ email: $("l-email").value.trim(), password: $("l-pass").value, options: { captchaToken } });
   capReset(); b.disabled = false;
   if (error) msg("m-login", error.message.includes("Invalid") ? "E-mail ou mot de passe incorrect." : /captcha/i.test(error.message) ? "Cochez d'abord la case « Vérifiez que vous êtes humain », puis réessayez. Si elle n'apparaît pas, rechargez la page." : error.message, "err"); else msg("m-login", "");
@@ -278,7 +280,7 @@ $("f-login").onsubmit = async e => {
 $("b-forgot").onclick = async () => {
   const email = $("l-email").value.trim();
   if (!email) { msg("m-login", "Écrivez d'abord votre adresse e-mail.", "err"); return; }
-  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + "/", captchaToken: await capToken() });
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + "/", captchaToken: await capToken(() => msg("m-login", "Vérification anti-robot en cours, un instant…", "info")) });
   capReset();
   if (error) { msg("m-login", /captcha/i.test(error.message) ? "Cochez d'abord la case « Vérifiez que vous êtes humain », puis réessayez. Si elle n'apparaît pas, rechargez la page." : error.message, "err"); return; }
   recovering = true; $("login-fields").classList.add("hidden"); $("reset-fields").classList.remove("hidden"); $("code-box").classList.remove("hidden");
