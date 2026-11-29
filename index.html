@@ -128,6 +128,14 @@ th{background:#f7f9fe;color:var(--muted);font-size:12.5px;text-transform:upperca
       <input id="l-new" type="password" autocomplete="new-password" minlength="8">
       <button class="btn" style="width:100%;margin-top:18px" type="button" id="b-reset">Enregistrer le mot de passe</button>
     </div>
+    <div id="mfa-fields" class="hidden">
+      <p id="mfa-intro" style="margin:4px 0 12px;font-size:14.5px;color:var(--muted)"></p>
+      <div id="mfa-qr" style="text-align:center"></div>
+      <label for="l-totp">Code à 6 chiffres de votre application</label>
+      <input id="l-totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" style="letter-spacing:8px;font-size:22px;font-weight:700;text-align:center">
+      <button class="btn" style="width:100%;margin-top:18px" type="submit" id="b-mfa">Valider le code</button>
+      <button class="link" type="button" id="b-mfa-out">Annuler et se déconnecter</button>
+    </div>
     <div id="cf-cap" style="margin:10px 0"></div>
     <div id="m-login"></div>
   </form>
@@ -256,9 +264,59 @@ sb.auth.onAuthStateChange((ev, session) => {
 });
 if (new URLSearchParams(location.hash.slice(1)).get("error")) { history.replaceState(null, "", location.pathname); setTimeout(() => msg("m-login", "Ce lien a expiré ou a déjà été utilisé. Cliquez sur « Mot de passe oublié ? » pour recevoir un code.", "err"), 800); }
 function showLogin(){ $("v-app").classList.add("hidden"); $("v-login").classList.remove("hidden"); }
+/* ---------------- Double authentification (code à 6 chiffres) ---------------- */
+let mfa = null;   // { factorId, resolve } pendant la saisie du code
+function vueMfa(on){
+  $("login-fields").classList.toggle("hidden", on); $("reset-fields").classList.add("hidden");
+  $("mfa-fields").classList.toggle("hidden", !on); if (on) setTimeout(() => $("l-totp").focus(), 50);
+}
+async function exigerCode(){
+  const { data: niv } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (niv && niv.currentLevel === "aal2") return true;
+  const { data: f, error } = await sb.auth.mfa.listFactors();
+  if (error) throw error;
+  let factorId = (f.totp || [])[0] && f.totp[0].id;
+  showLogin(); $("mfa-qr").innerHTML = ""; $("l-totp").value = "";
+  if (factorId) {
+    $("mfa-intro").textContent = "Ouvrez votre application d'authentification (Google Authenticator, Microsoft Authenticator…) et saisissez le code « N.I.C Mada · gestion ».";
+  } else {
+    for (const x of (f.all || []).filter(x => x.status !== "verified")) await sb.auth.mfa.unenroll({ factorId: x.id });
+    const { data: e, error: er } = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "N.I.C Mada · gestion", issuer: "N.I.C Mada" });
+    if (er) throw er;
+    factorId = e.id;
+    $("mfa-intro").textContent = "Protection du compte administrateur : scannez ce QR code avec votre application d'authentification, puis saisissez le code à 6 chiffres affiché. Gardez aussi la clé de secours ci-dessous sur papier.";
+    const img = document.createElement("img"); img.src = e.totp.qr_code; img.alt = "QR code"; img.width = 190; img.height = 190;
+    img.style.cssText = "background:#fff;padding:8px;border-radius:12px;border:1px solid var(--line)";
+    const cle = document.createElement("div"); cle.style.cssText = "font:600 13px monospace;margin:8px 0 14px;word-break:break-all;color:var(--muted)";
+    cle.textContent = "Clé de secours : " + e.totp.secret;
+    $("mfa-qr").append(img, cle);
+  }
+  vueMfa(true); msg("m-login", "");
+  return new Promise(resolve => { mfa = { factorId, resolve }; });
+}
+async function validerCode(){
+  const code = $("l-totp").value.replace(/\D/g, "");
+  if (code.length !== 6) { msg("m-login", "Le code contient 6 chiffres.", "err"); return; }
+  const b = $("b-mfa"); b.disabled = true; msg("m-login", "Vérification…", "info");
+  const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: mfa.factorId, code });
+  b.disabled = false;
+  if (error) { $("l-totp").value = ""; msg("m-login", /rate|many/i.test(error.message) ? "Trop d'essais. Patientez une minute." : "Code incorrect ou expiré. Utilisez le code affiché maintenant dans l'application.", "err"); return; }
+  const r = mfa.resolve; mfa = null; vueMfa(false); msg("m-login", ""); r(true);
+}
+$("b-mfa-out").onclick = async () => { mfa = null; vueMfa(false); current = null; await sb.auth.signOut(); showLogin(); msg("m-login", ""); };
+
 async function onSession(session){
   if (!session) { current = null; showLogin(); return; }
   if (current === session.user.id) return;
+  if (mfa || enCours === session.user.id) return;    // saisie du code / ouverture déjà en cours
+  enCours = session.user.id;
+  try { await ouvrir(session); } finally { enCours = null; }
+}
+let enCours = null;
+async function ouvrir(session){
+  const { data: estAdmin } = await sb.rpc("est_compte_admin");
+  if (!estAdmin) { await sb.auth.signOut(); showLogin(); msg("m-login", "Ce compte n'a pas les droits d'administration.", "err"); return; }
+  try { await exigerCode(); } catch (e) { showLogin(); vueMfa(false); msg("m-login", "Double authentification impossible : " + (e.message || e), "err"); return; }
   const { data: ok, error } = await sb.rpc("is_admin");
   if (error || !ok) {
     await sb.auth.signOut(); showLogin();
@@ -270,7 +328,7 @@ async function onSession(session){
   openTab(location.hash.slice(1) || "dash");
 }
 $("f-login").onsubmit = async e => {
-  e.preventDefault(); if (recovering) return;
+  e.preventDefault(); if (mfa) { validerCode(); return; } if (recovering) return;
   const b = $("b-login"); b.disabled = true; msg("m-login", "Connexion…", "info");
   const captchaToken = await capToken(() => msg("m-login", "Vérification anti-robot en cours, un instant…", "info"));
   const { error } = await sb.auth.signInWithPassword({ email: $("l-email").value.trim(), password: $("l-pass").value, options: { captchaToken } });
@@ -293,6 +351,8 @@ $("b-reset").onclick = async () => {
     const r = await sb.auth.verifyOtp({ email: $("l-email").value.trim(), token: code, type: "recovery" });
     if (r.error) { msg("m-login", "Code incorrect ou expiré. Utilisez le dernier e-mail reçu, ou redemandez un code.", "err"); return; }
   }
+  try { await exigerCode(); } catch (e) { msg("m-login", "Double authentification impossible : " + (e.message || e), "err"); return; }
+  $("reset-fields").classList.remove("hidden"); $("login-fields").classList.add("hidden");
   const { error } = await sb.auth.updateUser({ password: p });
   if (error) { msg("m-login", error.message, "err"); return; }
   recovering = false; $("reset-fields").classList.add("hidden"); $("login-fields").classList.remove("hidden");
