@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow, noarchive">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://pisjdbpfsxidagjnfxxm.supabase.co wss://pisjdbpfsxidagjnfxxm.supabase.co; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<script>if(window.top!==window.self){document.documentElement.style.display="none";try{window.top.location=window.self.location.href}catch(e){}}</script>
 <title>Gestion · N.I.C Mada</title>
 <link rel="icon" href="https://nicmada.com/img/logo-192.webp">
 <style>
@@ -212,14 +215,14 @@ th{background:#f7f9fe;color:var(--muted);font-size:12.5px;text-transform:upperca
 
 <dialog id="dlg"><form method="dialog" id="dlg-form"><div class="dlg-h"><h3 id="dlg-t"></h3><button type="button" id="dlg-x" aria-label="Fermer">×</button></div><div class="dlg-b" id="dlg-b"></div><div class="dlg-f"><button type="button" class="btn light" id="dlg-c">Annuler</button><button type="submit" class="btn" id="dlg-s">Enregistrer</button></div></form></dialog>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
 <script>
 "use strict";
 const SB_URL = "https://pisjdbpfsxidagjnfxxm.supabase.co";
 const SB_KEY = "sb_publishable_EaXO2yUXd88X2sjI7MaTEg_IWaOnEml";
 const sb = supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 const $ = id => document.getElementById(id);
-const esc = t => { const d = document.createElement("div"); d.textContent = t == null ? "" : String(t); return d.innerHTML; };
+const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c]);
 let recovering = false, current = null;
 
 function msg(id, text, kind){ $(id).innerHTML = text ? `<div class="msg ${kind||"info"}">${esc(text)}</div>` : ""; }
