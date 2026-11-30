@@ -159,6 +159,7 @@ th{background:#f7f9fe;color:var(--muted);font-size:12.5px;text-transform:upperca
       <button data-tab="ann">📣 Annonces</button>
       <button data-tab="form">🎓 Formations</button>
       <button data-tab="insc">📝 Inscriptions</button>
+      <button data-tab="devis">📩 Devis <span id="devis-n"></span></button>
       <button data-tab="cli">👥 Clients</button>
       <button data-tab="vend">🏪 Vendeurs <span id="vend-n"></span></button>
       <button data-tab="ia">🤖 Assistant & infos</button>
@@ -194,6 +195,12 @@ th{background:#f7f9fe;color:var(--muted);font-size:12.5px;text-transform:upperca
       <div class="head"><div><h2>Inscriptions aux formations</h2><p>Confirmez ou annulez les demandes. Le client voit le statut dans son espace.</p></div>
         <select id="f-insc" style="width:auto;min-width:220px"><option value="">Toutes les formations</option></select></div>
       <div class="tblwrap" id="l-insc"></div>
+    </div>
+
+    <div id="t-devis" class="hidden">
+      <div class="head"><div><h2>Demandes de devis</h2><p>Envoyées depuis le formulaire « Devis par e-mail » de nicmada.com. Répondez au client, puis marquez la demande comme traitée.</p></div>
+        <select id="f-devis" style="width:auto;min-width:200px"><option value="">À traiter</option><option value="tout">Toutes les demandes</option></select></div>
+      <div class="tblwrap" id="l-devis"></div>
     </div>
 
     <div id="t-cli" class="hidden">
@@ -362,7 +369,7 @@ $("b-reset").onclick = async () => {
 $("b-logout").onclick = async () => { await sb.auth.signOut(); current = null; showLogin(); };
 
 /* ---------------- Onglets ---------------- */
-const LOADERS = { dash: loadDash, prod: loadProd, soft: loadSoft, ann: loadAnn, form: loadForm, insc: loadInsc, cli: loadCli, vend: loadVend, ia: loadIA };
+const LOADERS = { dash: loadDash, prod: loadProd, soft: loadSoft, ann: loadAnn, form: loadForm, insc: loadInsc, devis: loadDevis, cli: loadCli, vend: loadVend, ia: loadIA };
 function openTab(t){
   if (!LOADERS[t]) t = "dash";
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
@@ -696,6 +703,38 @@ function renderInsc(){
   });
 }
 $("f-insc").onchange = renderInsc;
+
+/* ---------------- Demandes de devis ---------------- */
+const TYPDEV = { logiciel: "💻 Logiciel sur mesure", site: "🌐 Site web clé en main", autre: "📌 Autre demande" };
+let DEVIS = [];
+async function loadDevis(){
+  const { data, error } = await sb.from("demandes_devis").select("*").order("cree_le", { ascending: false }).limit(500);
+  if (error) return erreur(error);
+  DEVIS = data; renderDevis();
+}
+function renderDevis(){
+  const n = DEVIS.filter(d => !d.traite).length; $("devis-n").textContent = n ? "(" + n + ")" : "";
+  const rows = $("f-devis").value === "tout" ? DEVIS : DEVIS.filter(d => !d.traite);
+  $("l-devis").innerHTML = rows.length ? `<table><thead><tr><th>Client</th><th>Projet</th><th>Message</th><th></th></tr></thead><tbody>` + rows.map(d => {
+    return `<tr><td><b>${esc(d.nom)}</b><br>✉️ ${esc(d.email)} <button class="btn sm" data-copie="${esc(d.email)}" title="Copier l'adresse">📋 Copier</button>${d.telephone ? `<br>${wa(d.telephone) ? `<a href="${wa(d.telephone)}" target="_blank" rel="noopener">💬 ${esc(d.telephone)}</a>` : esc(d.telephone)}` : ""}</td>
+      <td>${esc(TYPDEV[d.type] || d.type)}<br><small>${new Date(d.cree_le).toLocaleString("fr-FR")} · ${esc((d.langue || "fr").toUpperCase())}</small></td>
+      <td style="max-width:420px;white-space:pre-wrap">${esc(d.message)}</td>
+      <td style="white-space:nowrap">${d.traite ? `<span class="pill">✔ Traitée</span> <button class="btn sm" data-tr="0" data-id="${d.id}">Rouvrir</button>` : `<button class="btn sm" data-tr="1" data-id="${d.id}">Marquer traitée</button>`} <button class="btn red sm" data-del="${d.id}">Supprimer</button></td></tr>`;
+  }).join("") + `</tbody></table>` : `<div class="empty">${$("f-devis").value === "tout" ? "Aucune demande de devis pour l'instant." : "Aucune demande à traiter. 👍"}</div>`;
+  $("l-devis").querySelectorAll("[data-tr]").forEach(b => b.onclick = async () => {
+    const { error } = await sb.from("demandes_devis").update({ traite: b.dataset.tr === "1" }).eq("id", +b.dataset.id);
+    if (error) erreur(error); else { toast(b.dataset.tr === "1" ? "✅ Demande traitée" : "Demande rouverte"); loadDevis(); }
+  });
+  $("l-devis").querySelectorAll("[data-copie]").forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copie); toast("📋 Adresse copiée : collez-la dans Zoho Mail"); } catch (e) { prompt("Copiez l'adresse :", b.dataset.copie); }
+  });
+  $("l-devis").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    if (!confirm("Supprimer définitivement cette demande de devis ?")) return;
+    const { error } = await sb.from("demandes_devis").delete().eq("id", +b.dataset.del);
+    if (error) erreur(error); else { toast("Demande supprimée"); loadDevis(); }
+  });
+}
+$("f-devis").onchange = renderDevis;
 
 /* ---------------- Clients ---------------- */
 let CLI = [];
